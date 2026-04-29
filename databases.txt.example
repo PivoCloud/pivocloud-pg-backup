@@ -1,0 +1,6 @@
+# One database name per line. Lines starting with '#' are ignored.
+# Used only if DATABASES_FILE is set in backup.env.
+
+myapp
+analytics
+billing

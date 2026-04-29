@@ -1,0 +1,21 @@
+# Never commit secrets
+backup.env
+*.env
+!*.env.example
+
+# Never commit backups
+*.sql
+*.sql.gpg
+*.dump
+backups/
+dumps/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# AI assistant working notes (not for public repo)
+CLAUDE.md
