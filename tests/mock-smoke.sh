@@ -253,6 +253,80 @@ echo "INSERT INTO t VALUES (1, 'alpha'), (2, 'beta');"
 EOF
 chmod +x "$TEST_DIR/bin/pg_dump"
 
+# ---------- TEST 8: retention pruning ----------
+# `find -mtime +N -delete` is the script's only data-destruction path; a bug
+# here either (a) deletes recent backups or (b) keeps old ones forever.
+
+echo
+echo "TEST 8: retention pruning (daily >30d, monthly >360d)"
+RETENTION_DIR="$TEST_DIR/backups-retention"
+mkdir -p "$RETENTION_DIR/daily" "$RETENTION_DIR/monthly"
+
+touch -d "60 days ago"  "$RETENTION_DIR/daily/demo-daily-20260201.sql.gpg"
+touch -d "10 days ago"  "$RETENTION_DIR/daily/demo-daily-20260420.sql.gpg"
+touch -d "400 days ago" "$RETENTION_DIR/monthly/demo-monthly-202503.sql.gpg"
+touch -d "60 days ago"  "$RETENTION_DIR/monthly/demo-monthly-202602.sql.gpg"
+
+cat > "$TEST_DIR/backup.env" <<EOF
+MODE=docker
+BACKUP_DIR=$RETENTION_DIR
+GPG_PASSPHRASE=test-pass
+PG_DATABASE=demo
+PG_USER=postgres
+PG_PASSWORD=test
+DOCKER_CONTAINER=pg-test
+EOF
+
+BACKUP_ENV="$TEST_DIR/backup.env" ./pg-backup.sh >/dev/null
+
+assert "old daily (>30d) was pruned" \
+  bash -c "! test -e '$RETENTION_DIR/daily/demo-daily-20260201.sql.gpg'"
+assert "recent daily (<30d) was preserved" \
+  test -e "$RETENTION_DIR/daily/demo-daily-20260420.sql.gpg"
+assert "today's daily was created" \
+  test -e "$RETENTION_DIR/daily/demo-daily-$(date +%Y%m%d).sql.gpg"
+assert "old monthly (>360d) was pruned" \
+  bash -c "! test -e '$RETENTION_DIR/monthly/demo-monthly-202503.sql.gpg'"
+assert "recent monthly (<360d) was preserved" \
+  test -e "$RETENTION_DIR/monthly/demo-monthly-202602.sql.gpg"
+
+# ---------- TEST 9: monthly snapshot on day-of-month=01 ----------
+# Shadow `date +%d` to return "01"; pass everything else through to /usr/bin/date.
+
+echo
+echo "TEST 9: monthly snapshot on day-of-month=01"
+cat > "$TEST_DIR/bin/date" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == "+%d" ]]; then
+  echo "01"
+else
+  exec /usr/bin/date "$@"
+fi
+EOF
+chmod +x "$TEST_DIR/bin/date"
+
+MONTHLY_DIR="$TEST_DIR/backups-monthly"
+cat > "$TEST_DIR/backup.env" <<EOF
+MODE=docker
+BACKUP_DIR=$MONTHLY_DIR
+GPG_PASSPHRASE=test-pass
+PG_DATABASE=demo
+PG_USER=postgres
+PG_PASSWORD=test
+DOCKER_CONTAINER=pg-test
+EOF
+
+BACKUP_ENV="$TEST_DIR/backup.env" ./pg-backup.sh >/dev/null
+
+EXPECTED_DAILY="$MONTHLY_DIR/daily/demo-daily-$(/usr/bin/date +%Y%m%d).sql.gpg"
+EXPECTED_MONTHLY="$MONTHLY_DIR/monthly/demo-monthly-$(/usr/bin/date +%Y%m).sql.gpg"
+
+assert "monthly snapshot created on day-01" test -e "$EXPECTED_MONTHLY"
+assert "monthly is byte-identical to today's daily" \
+  bash -c "cmp -s '$EXPECTED_DAILY' '$EXPECTED_MONTHLY'"
+
+rm -f "$TEST_DIR/bin/date"
+
 # ---------- summary ----------
 
 echo
