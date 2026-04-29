@@ -1,5 +1,8 @@
 # pivocloud-pg-backup
 
+[![tests](https://github.com/PivoCloud/pivocloud-pg-backup/actions/workflows/test.yml/badge.svg)](https://github.com/PivoCloud/pivocloud-pg-backup/actions/workflows/test.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 > **Encrypted, rotated, alertable PostgreSQL backups for any VPS — Docker or native — in one bash script.**
 
 A small, dependency-light backup tool for self-hosted PostgreSQL on a VPS (Hetzner, DigitalOcean, OVH, AWS Lightsail, Octenium, Algérie Télécom, IONOS, Contabo, any provider). Works whether your Postgres runs **inside a Docker container** or **directly on the host**. Encrypts each dump with GPG/AES-256, rotates daily and monthly snapshots, and pings a healthcheck endpoint so you know the day a backup silently fails.
@@ -215,6 +218,20 @@ pivocloud-pg-backup/
 **Backups stop running silently.** That's why `HEALTHCHECK_URL` exists. Configure it.
 
 **Disk fills up.** Check `RETENTION_DAILY_DAYS` and `RETENTION_MONTHLY_MONTHS`. Run `du -sh /var/backups/pg/*` to see the actual cost.
+
+---
+
+## Testing
+
+```bash
+./tests/mock-smoke.sh        # 23 checks against mocked binaries — runs in ~1s, no infrastructure
+```
+
+Covers docker mode, native mode, encrypt → decrypt round-trip, multi-DB iteration, retention pruning (daily >30d, monthly >360d), the day-of-month=01 monthly snapshot path, the failed-`pg_dump`-must-not-clobber-prior-backup invariant, and required-variable validation.
+
+For a real-binary smoke test against a live PostgreSQL container (also ~1 minute), see [`tests/SMOKE.md`](tests/SMOKE.md).
+
+CI runs the mock suite on every push and pull request.
 
 ---
 
