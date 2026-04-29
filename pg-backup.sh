@@ -109,11 +109,16 @@ while IFS= read -r db; do
   daily_file="$BACKUP_DIR/daily/${db}-daily-${DATE}.sql.gpg"
   log "Backing up '$db' (mode=$MODE) -> $daily_file"
 
+  # Atomic write: a failed pg_dump must not clobber an existing same-day backup.
+  tmp_file="${daily_file}.tmp.$$"
+  trap 'rm -f "$tmp_file"' EXIT
   dump_database "$db" \
     | gpg --batch --yes --quiet \
           --symmetric --cipher-algo AES256 \
           --passphrase-fd 3 \
-          --output "$daily_file" 3<<<"$GPG_PASSPHRASE"
+          --output "$tmp_file" 3<<<"$GPG_PASSPHRASE"
+  mv "$tmp_file" "$daily_file"
+  trap - EXIT
 
   size=$(stat -c%s "$daily_file" 2>/dev/null || stat -f%z "$daily_file")
   log "  -> wrote $size bytes (encrypted)"

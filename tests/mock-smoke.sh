@@ -205,6 +205,54 @@ echo
 echo "TEST 6: --help"
 assert "restore --help mentions Usage"  bash -c "./pg-restore.sh --help | grep -q Usage"
 
+# ---------- TEST 7: failed pg_dump must not clobber existing same-day backup ----------
+
+echo
+echo "TEST 7: failed dump preserves prior same-day backup"
+cat > "$TEST_DIR/backup.env" <<EOF
+MODE=docker
+BACKUP_DIR=$TEST_DIR/backups-preserve
+GPG_PASSPHRASE=test-pass
+PG_DATABASE=demo
+PG_USER=postgres
+PG_PASSWORD=test
+DOCKER_CONTAINER=pg-test
+EOF
+
+BACKUP_ENV="$TEST_DIR/backup.env" ./pg-backup.sh >/dev/null
+PRESERVE_DUMP="$TEST_DIR/backups-preserve/daily/demo-daily-$(date +%Y%m%d).sql.gpg"
+ORIGINAL_HASH="$(md5sum "$PRESERVE_DUMP" | awk '{print $1}')"
+
+# Swap pg_dump for a failing variant.
+cat > "$TEST_DIR/bin/pg_dump" <<'EOF'
+#!/usr/bin/env bash
+echo "mock pg_dump: simulated failure" >&2
+exit 1
+EOF
+chmod +x "$TEST_DIR/bin/pg_dump"
+
+if BACKUP_ENV="$TEST_DIR/backup.env" ./pg-backup.sh >/dev/null 2>&1; then
+  printf '  \033[31m✗\033[0m failing pg_dump exits non-zero\n'
+  fail=$((fail + 1)); failures+=("failing pg_dump exits non-zero")
+else
+  printf '  \033[32m✓\033[0m failing pg_dump exits non-zero\n'
+  pass=$((pass + 1))
+fi
+
+NEW_HASH="$(md5sum "$PRESERVE_DUMP" 2>/dev/null | awk '{print $1}')"
+assert "prior same-day backup preserved"  test "$ORIGINAL_HASH" = "$NEW_HASH"
+assert "no .tmp.<pid> fragment left behind" \
+  bash -c "! ls $TEST_DIR/backups-preserve/daily/*.tmp.* 2>/dev/null"
+
+# Restore the working pg_dump mock so any later tests still work.
+cat > "$TEST_DIR/bin/pg_dump" <<'EOF'
+#!/usr/bin/env bash
+echo "-- mock pg_dump invoked: $*"
+echo "CREATE TABLE t (id int, v text);"
+echo "INSERT INTO t VALUES (1, 'alpha'), (2, 'beta');"
+EOF
+chmod +x "$TEST_DIR/bin/pg_dump"
+
 # ---------- summary ----------
 
 echo
